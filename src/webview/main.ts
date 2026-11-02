@@ -1069,6 +1069,37 @@ function renderTool(el: HTMLElement, part: { tool: string; state: any }, partId:
   }
 }
 
+/**
+ * Take an answered card (approval or question) out of the chat. The cards sit
+ * outside the assistant's message, so the agent's next output streams in above
+ * them, and one left behind stays at the bottom looking like it still wants
+ * input. The outcome shows on the tool row.
+ */
+function dismissCard(card: HTMLElement): void {
+  card.classList.add('resolved');
+  card.remove();
+  toggleWelcome();
+}
+
+/**
+ * The run is over, so no approval or tool question is waiting any more. A Stop
+ * cancels a pending approval without an event for it, which left a card with
+ * live buttons for a request that no longer exists. A question the model
+ * printed as text has no request behind it and is answered after its turn.
+ */
+function retirePendingCards(): void {
+  permissionEls.forEach((card) => {
+    if (!card.classList.contains('resolved')) {
+      dismissCard(card);
+    }
+  });
+  questionEls.forEach((card, key) => {
+    if (!key.startsWith('local-') && !card.classList.contains('resolved')) {
+      dismissCard(card);
+    }
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Permissions
 // ---------------------------------------------------------------------------
@@ -1090,12 +1121,7 @@ function renderPermission(req: any): void {
     </div>`;
   const respond = (response: 'once' | 'always' | 'reject') => {
     post({ type: 'permission', sessionID: req.sessionID, permissionID: req.id, response });
-    card.querySelectorAll('button').forEach((b) => ((b as HTMLButtonElement).disabled = true));
-    card.classList.add('resolved');
-    const note = document.createElement('div');
-    note.className = 'perm-resolved';
-    note.textContent = response === 'reject' ? 'Denied' : `Allowed (${response})`;
-    card.appendChild(note);
+    dismissCard(card);
   };
   card.querySelector('.allow-once')!.addEventListener('click', () => respond('once'));
   card.querySelector('.allow-always')!.addEventListener('click', () => respond('always'));
@@ -1109,8 +1135,7 @@ function renderPermission(req: any): void {
 function resolvePermission(id: string): void {
   const card = permissionEls.get(id);
   if (card && !card.classList.contains('resolved')) {
-    card.querySelectorAll('button').forEach((b) => ((b as HTMLButtonElement).disabled = true));
-    card.classList.add('resolved');
+    dismissCard(card);
   }
 }
 
@@ -1275,15 +1300,6 @@ function renderQuestion(requestID: string | null, questions: QInfo[]): void {
   backBtn?.addEventListener('click', () => show(active - 1));
   nextBtn?.addEventListener('click', () => show(active + 1));
 
-  // An answered or skipped card goes away. The `question` tool row keeps the
-  // answer (the text fallback sends it as a message), and a card left behind
-  // sat below the agent's next output, still looking like it wanted input.
-  const dismiss = () => {
-    card.classList.add('resolved');
-    card.remove();
-    toggleWelcome();
-  };
-
   const submit = () => {
     if (card.classList.contains('resolved')) {
       return;
@@ -1302,7 +1318,7 @@ function renderQuestion(requestID: string | null, questions: QInfo[]): void {
         .join('\n');
       post({ type: 'send', text, thinking: false });
     }
-    dismiss();
+    dismissCard(card); // the question row keeps the answer; the fallback sent it as a message
   };
 
   submitBtn.addEventListener('click', submit);
@@ -1313,7 +1329,7 @@ function renderQuestion(requestID: string | null, questions: QInfo[]): void {
     if (requestID) {
       post({ type: 'questionReject', requestID });
     }
-    dismiss();
+    dismissCard(card);
   });
 
   messagesEl.appendChild(card);
@@ -1326,9 +1342,7 @@ function renderQuestion(requestID: string | null, questions: QInfo[]): void {
 function resolveQuestion(id: string): void {
   const card = questionEls.get(id);
   if (card && !card.classList.contains('resolved')) {
-    card.classList.add('resolved');
-    card.remove();
-    toggleWelcome();
+    dismissCard(card);
   }
 }
 
@@ -1621,6 +1635,7 @@ function handleEvent(event: OpencodeEvent): void {
       break;
     case 'session.idle':
       setBusy(false);
+      retirePendingCards();
       renderMeter();
       break;
     case 'session.error': {

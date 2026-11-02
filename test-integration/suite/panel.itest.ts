@@ -88,7 +88,15 @@ describe('panel: vLLM UI', function () {
     assert.match(String(await text('.perm-card .perm-head')), /read/);
     assert.ok(await click('.perm-card .perm-btn.allow-once'));
     assert.deepStrictEqual((await posted('permission')).at(-1), { type: 'permission', sessionID: 's', permissionID: 'p1', response: 'once' });
-    assert.match(String(await attr('.perm-card', 'class')), /resolved/);
+    await waitFor('.perm-card', (n) => n === 0);
+  });
+
+  it('a stop takes an approval card still waiting with it', async () => {
+    await ev('permission.asked', { id: 'p2', sessionID: 's', permission: 'read', patterns: ['/tmp/y'], metadata: { filePath: '/tmp/y' } });
+    await waitFor('.perm-card', (n) => n === 1);
+    // A stop ends the run with session.idle, and nothing replies to the approval.
+    await ev('session.idle', { sessionID: 's' });
+    await waitFor('.perm-card', (n) => n === 0);
   });
 
   it('a question card replies with the picked option', async () => {
