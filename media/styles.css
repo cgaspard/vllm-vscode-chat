@@ -653,14 +653,6 @@ body {
   opacity: 0.5;
   cursor: default;
 }
-.question-card.resolved {
-  opacity: 0.75;
-}
-.question-resolved {
-  margin-top: 8px;
-  font-size: 11px;
-  color: var(--vscode-descriptionForeground);
-}
 
 .error-bubble {
   border: 1px solid var(--vscode-inputValidation-errorBorder, #e35d6a);

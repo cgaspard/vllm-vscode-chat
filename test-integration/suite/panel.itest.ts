@@ -101,6 +101,7 @@ describe('panel: vLLM UI', function () {
     assert.ok(await click('.question-card .question-opt', 1));
     assert.ok(await click('.question-card .question-submit'));
     assert.deepStrictEqual((await posted('questionReply')).at(-1), { type: 'questionReply', requestID: 'q1', answers: [['Blue']] });
+    await waitFor('.question-card', (n) => n === 0);
   });
 
   it('a stop surfaces as an error bubble and ends the turn', async () => {
