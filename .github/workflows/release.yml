@@ -128,6 +128,8 @@ jobs:
               exit 1
             fi
           done
+          # sdk.mjs resolves this wasm on load (since OpenCode 2.2.6); without it the engine never starts.
+          unzip -l "$VSIX" | grep -q "extension/opencode-sdk/node_modules/@silvia-odwyer/photon-node/photon_rs_bg.wasm" || { echo "::error::$VSIX is missing @silvia-odwyer/photon-node"; exit 1; }
           unzip -l "$VSIX" | grep -q "extension/opencode-sdk/LICENSE.opencode" || { echo "::error::$VSIX is missing the OpenCode license notice"; exit 1; }
           echo "OK: engine ($SIZE bytes) + ${T} natives + license in $VSIX"
 
@@ -153,3 +155,19 @@ jobs:
           fi
           VER="${{ needs.prepare.outputs.version }}"
           npx vsce publish --packagePath "vllm-code-${{ matrix.target }}-${VER}.vsix"
+
+      # Open VSX (VSCodium, Cursor, Gitpod and others install from there). The
+      # same .vsix as the Marketplace, on the same condition. Skipped, not
+      # failed, until an OVSX_PAT secret exists (an open-vsx.org access token
+      # whose account owns the publisher namespace).
+      - name: Publish ${{ matrix.target }} to Open VSX
+        if: ${{ needs.prepare.outputs.prerelease == 'false' }}
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -z "$OVSX_PAT" ]; then
+            echo "::notice::OVSX_PAT secret is not set; skipping Open VSX."
+            exit 0
+          fi
+          VER="${{ needs.prepare.outputs.version }}"
+          npx --yes ovsx publish --packagePath "vllm-code-${{ matrix.target }}-${VER}.vsix" -p "$OVSX_PAT"
