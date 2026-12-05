@@ -15,6 +15,11 @@ import { ENGINE_CONFIG_DEFAULTS } from '../../src/opencode/engineConfig';
 import type { OpencodeEvent } from '../../src/opencode/protocol';
 import { OpencodeV2Client } from '../../src/opencode/v2client';
 import { FakeModel, MODEL, type Reply } from './fakeModel';
+import { guardModelPorts } from '../../test-integration/modelPortGuard';
+
+// The engine's own LM Studio / Ollama / vLLM plugins poll their default local
+// ports whatever the config says; a test must never reach a real model server.
+const portGuard = guardModelPorts();
 
 const EXT = process.env.QA_EXT!;
 const ROOT = process.env.QA_ROOT!;
@@ -192,6 +197,9 @@ before(async () => {
 });
 
 after(async () => {
+  if (portGuard.blocked.length) {
+    console.log(`[engine-qa] refused ${portGuard.blocked.length} connection(s) to local model-server ports: ${[...new Set(portGuard.blocked)].join(', ')}`);
+  }
   stop.abort();
   client?.dispose();
   agentsClient?.dispose();
