@@ -56,6 +56,15 @@ export class OpencodeServerManager {
    */
   private closing: Promise<void> = Promise.resolve();
   private readonly exitListeners = new Set<() => void>();
+  /**
+   * The model ids the server listed when the running engine was configured:
+   * the ones declared in its config, plus LoRA adapters (deliberately left
+   * out of it). The engine refuses a model it was not told about at start
+   * (ProviderModelNotFoundError), so a model served only afterwards needs a
+   * respawn first. Listed-but-skipped ids count as known, so selecting an
+   * adapter never respawns the engine on every message.
+   */
+  private bakedModels: ReadonlySet<string> = new Set();
 
   constructor(
     private readonly cfg: ExtensionConfig,
@@ -109,7 +118,7 @@ export class OpencodeServerManager {
   private async doStart(): Promise<ServerStartResult> {
     await this.closing;
     const starting = this.starting;
-    const configContent = await this.buildConfigContent();
+    const { content: configContent, modelIds } = await this.buildConfigContent();
     const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? os.homedir();
     const version = this.engineVersion();
     log(`starting embedded opencode ${version} (cwd=${cwd})`);
@@ -122,6 +131,7 @@ export class OpencodeServerManager {
     }
     this.host = host;
     this.client = new OpencodeV2Client(host, cwd, version);
+    this.bakedModels = new Set(modelIds);
     log('embedded opencode ready');
     return { baseUrl: EMBEDDED_URL, client: this.client };
   }
@@ -136,15 +146,17 @@ export class OpencodeServerManager {
   }
 
   /** Build the engine config injecting the vLLM provider. */
-  private async buildConfigContent(): Promise<string> {
+  private async buildConfigContent(): Promise<{ content: string; modelIds: string[] }> {
     // Read fresh so context-size changes apply on the next restart.
     const cfg = getConfig();
     const defaultCtx = cfg.minContextLength;
 
     const models: Record<string, Record<string, unknown>> = {};
+    const listed: string[] = [];
     try {
       const list = await this.vllm.listModels();
       for (const m of list) {
+        listed.push(m.id);
         // Per-model context budget: the server's --max-model-len when reported,
         // else the global minContextLength, clamped. This drives OpenCode's
         // `limit.context` (how much it packs before compacting + the meter
@@ -230,7 +242,12 @@ export class OpencodeServerManager {
         },
       },
     };
-    return JSON.stringify(config);
+    return { content: JSON.stringify(config), modelIds: listed };
+  }
+
+  /** Whether the running engine was started knowing this model id. */
+  hasModel(id: string): boolean {
+    return !!this.host && this.bakedModels.has(id);
   }
 
   async restart(): Promise<ServerStartResult> {

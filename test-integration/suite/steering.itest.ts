@@ -127,6 +127,18 @@ describe('steering: pending strip', function () {
     assert.doesNotMatch(String(await attr('#send', 'class')), /busy/);
   });
 
+  it('an Enter that confirms an input-method conversion does not send', async () => {
+    await sleep(1500); // the host answers earlier sends with an error + busy:false
+    await post({ type: 'busy', busy: false });
+    const before = (await posted('send')).length;
+    await setInput('日本語');
+    assert.ok(await keydown('Enter', { isComposing: true }));
+    await sleep(200);
+    assert.strictEqual((await posted('send')).length, before, 'confirming the conversion sent nothing');
+    assert.strictEqual(String((await attr('#input', 'value')) ?? ''), '日本語', 'the text stays in the composer');
+    await setInput('');
+  });
+
   it('shows provider retries instead of a silent stall', async () => {
     await post({ type: 'busy', busy: true });
     await ev('session.retry', { attempt: 2, message: 'Model unloaded.' });

@@ -281,6 +281,13 @@ function build(): void {
     onSend();
   });
   inputEl.addEventListener('keydown', (e) => {
+    // An input method (Japanese, Chinese, Korean…) is composing: its Enter
+    // confirms the conversion. None of it is ours, or confirming a word would
+    // send the message. keyCode 229 covers engines that report the composing
+    // key without isComposing.
+    if (isImeKey(e)) {
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       // Runs while busy too: Enter with text STEERS the in-flight turn, and
@@ -382,7 +389,7 @@ function build(): void {
     }
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && !isImeKey(e)) {
       closeModelMenu();
       closeServerMenu();
     }
@@ -392,6 +399,11 @@ function build(): void {
     post({ type: 'selectAgent', agent: state.agent });
     renderMeter();
   });
+}
+
+/** A key event that belongs to an input method's composition, not to the panel. */
+function isImeKey(e: KeyboardEvent): boolean {
+  return e.isComposing || e.keyCode === 229;
 }
 
 function autoGrow(): void {
@@ -941,6 +953,9 @@ function upsertPart(part: Part): void {
     return;
   }
   const role = roleByMessage.get(part.messageID) ?? 'assistant';
+  if (role === 'user' && part.type === 'text' && !String((part as { text?: string }).text ?? '').trim() && !messageEls.has(part.messageID)) {
+    return; // nothing to show yet: no empty bubble
+  }
   const { partsEl } = ensureMessageEl(part.messageID, role);
   if (role !== 'user' && state.busy) {
     if (part.type === 'reasoning') {
@@ -1493,7 +1508,9 @@ function renderConversation(messages: MessageWithParts[]): void {
       continue; // a compaction marker (see upsertPart): no bubble of its own
     }
     roleByMessage.set(m.info.id, m.info.role);
-    ensureMessageEl(m.info.id, m.info.role);
+    if (m.info.role !== 'user') {
+      ensureMessageEl(m.info.id, m.info.role); // a user bubble waits for a visible part
+    }
     for (const part of m.parts) {
       upsertPart(part);
     }
@@ -1592,7 +1609,12 @@ function handleEvent(event: OpencodeEvent): void {
       const info = p.info;
       if (info?.id) {
         roleByMessage.set(info.id, info.role);
-        ensureMessageEl(info.id, info.role);
+        // A user bubble waits for its first visible part: a message that only
+        // carries a compaction marker or synthetic text must not leave an
+        // empty bar in the chat.
+        if (info.role !== 'user') {
+          ensureMessageEl(info.id, info.role);
+        }
         // A step starting means the agent is working — also when it picks up a
         // queued message after the previous turn already went idle.
         if (info.role === 'assistant' && !state.busy && info.time && !info.time.completed) {
@@ -1650,6 +1672,13 @@ function handleEvent(event: OpencodeEvent): void {
         setBusy(true);
       } else {
         showWorking('Working…');
+      }
+      break;
+    case 'session.compacting':
+      // Compaction runs a whole summarizing pass first, which can take minutes
+      // on a slow model: say so instead of a silent stall.
+      if (state.busy) {
+        showWorking(p.done ? 'Working…' : 'Compacting the conversation to free up context…');
       }
       break;
     case 'session.background': {
@@ -1835,7 +1864,7 @@ function installTestHook(): void {
         // exercise shortcuts like Alt+Enter the way a user presses them.
         const el = (m.selector ? document.querySelector(m.selector as string) : inputEl) as HTMLElement | null;
         el?.dispatchEvent(
-          new KeyboardEvent('keydown', { key: String(m.key), altKey: !!m.altKey, shiftKey: !!m.shiftKey, bubbles: true, cancelable: true }),
+          new KeyboardEvent('keydown', { key: String(m.key), altKey: !!m.altKey, shiftKey: !!m.shiftKey, isComposing: !!m.isComposing, bubbles: true, cancelable: true }),
         );
         reply({ ok: !!el });
       } else if (m.__test__ === 'setInput') {

@@ -161,6 +161,38 @@ describe('panel: vLLM UI', function () {
     assert.match(String(await text('#ctx-meter .ctx-label')), /^2K \/ 32K context/);
   });
 
+  it('a user message with nothing visible draws no empty bubble', async () => {
+    await post(readyInit());
+    await ev('message.updated', { info: { id: 'u-empty', sessionID: 's', role: 'user', time: { created: 1 } } });
+    await ev('message.part.updated', { part: { id: 'u-empty:text', sessionID: 's', messageID: 'u-empty', type: 'text', text: '' } });
+    assert.strictEqual(await count('.msg.user'), 0, 'no bubble before a visible part');
+    await ev('message.part.updated', { part: { id: 'u-empty:text', sessionID: 's', messageID: 'u-empty', type: 'text', text: 'now visible' } });
+    assert.strictEqual(await count('.msg.user'), 1);
+    assert.match(String(await text('.msg.user')), /now visible/);
+  });
+
+  it('the activity line names compaction and waiting background work', async () => {
+    await post(readyInit());
+    await post({ type: 'busy', busy: true });
+    await ev('session.compacting', { sessionID: 's' });
+    assert.match(String(await text('#working .working-label')), /Compacting the conversation/);
+    await ev('session.compacting', { sessionID: 's', done: true });
+    assert.match(String(await text('#working .working-label')), /^Working/);
+    // A failed run reports its error (which drops busy), then its background work.
+    await ev('session.error', { sessionID: 's', error: { name: 'UnknownError', data: { message: 'step failed' } } });
+    await ev('session.background', { sessionID: 's', jobs: [{ kind: 'subagent', title: 'review' }] });
+    assert.match(String(await text('#working .working-label')), /Waiting for subagent “review”/);
+    assert.match(String(await attr('#send', 'class')), /busy/, 'Stop stays available while the work runs');
+    await ev('session.background', { sessionID: 's', jobs: [{ kind: 'subagent' }, { kind: 'subagent' }] });
+    assert.match(String(await text('#working .working-label')), /Waiting for 2 subagents/);
+    await ev('session.idle', { sessionID: 's' });
+    assert.doesNotMatch(String(await attr('#send', 'class')), /busy/);
+    // A report waking an idle session turns the panel busy on its own.
+    await ev('session.busy', { sessionID: 's' });
+    assert.match(String(await attr('#send', 'class')), /busy/);
+    await ev('session.idle', { sessionID: 's' });
+  });
+
   it('text inside a literal <template> in model output still shows', async () => {
     await post(readyInit());
     await ev('message.updated', { info: { id: 't1', sessionID: 's', role: 'assistant', time: { created: 1 } } });

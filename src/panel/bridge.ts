@@ -585,6 +585,7 @@ export class ChatBridge {
     // Last word on what's actually open, so a file closed since the last editor
     // event can never ride along on the prompt.
     this.pruneClosedContext();
+    await this.ensureModelDeclared();
     if (!this.currentSessionID) {
       await this.newSession(false);
     }
@@ -672,6 +673,36 @@ export class ChatBridge {
       }
       await this.client.promptAsync(this.currentSessionID, body);
       this.post({ type: 'status', text: '' });
+    }
+  }
+
+  /**
+   * The engine only knows the models the vLLM server listed when it started,
+   * and refuses any other id (ProviderModelNotFoundError). A model served since
+   * then (a new `vllm serve` on the same URL) gets a respawn so it is declared,
+   * rather than failing until the engine happens to restart.
+   */
+  private async ensureModelDeclared(): Promise<void> {
+    const model = this.currentModel;
+    if (!model || this.deps.server.hasModel(model)) {
+      return;
+    }
+    log(`model ${model} is not in the running engine's config; restarting it`);
+    this.post({ type: 'status', text: 'New model found — restarting OpenCode…' });
+    await this.deps.server.restart();
+    await this.reattach();
+    this.post({ type: 'status', text: '' });
+    if (!this.client) {
+      throw new Error('OpenCode server is not running.');
+    }
+    if (!this.deps.server.hasModel(model)) {
+      // Still not listed after a fresh start: the server no longer serves it.
+      throw new Error(`The vLLM server does not serve the model "${model}". Pick another model.`);
+    }
+    if (this.currentModel !== model) {
+      // Re-attaching re-picks the model from settings; the user's pick stands.
+      this.currentModel = model;
+      await this.refreshModelsToWebview();
     }
   }
 
