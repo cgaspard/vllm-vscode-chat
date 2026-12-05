@@ -13,6 +13,7 @@ import { log, logError } from '../logger';
 import { createHost, type SdkHost } from './embedded';
 import { BUILD_PROMPT, PLAN_PROMPT } from './prompts';
 import { OpencodeV2Client } from './v2client';
+import { ENGINE_CONFIG_DEFAULTS } from './engineConfig';
 
 export interface ServerStartResult {
   /** Where the engine runs, for logs only: there is no network address. */
@@ -208,8 +209,8 @@ export class OpencodeServerManager {
         build: { prompt: BUILD_PROMPT },
         plan: { prompt: PLAN_PROMPT },
       },
-      // OpenCode 2 ships its todo tool behind a flag.
-      experimental: { todo: true },
+      // Static defaults (todo tool on, automations off): see engineConfig.ts.
+      ...ENGINE_CONFIG_DEFAULTS,
       provider: {
         // OpenCode's bundled `@ai-sdk/openai-compatible` provider against
         // vLLM's OpenAI-compatible /v1 endpoint. The stored base URL already

@@ -1367,6 +1367,17 @@ function setWorkingLabel(label: string): void {
     workingLabelEl.textContent = label;
   }
 }
+/** "Waiting for subagent “review”…", or a count when several jobs run. */
+function backgroundLabel(jobs: Array<{ kind?: string; title?: string }>): string {
+  const noun = (kind: string | undefined) => (kind === 'subagent' ? 'subagent' : kind === 'shell' ? 'command' : 'background task');
+  if (jobs.length === 1) {
+    const j = jobs[0];
+    return `Waiting for ${noun(j.kind)}${j.title ? ` “${j.title}”` : ''}…`;
+  }
+  const kinds = new Set(jobs.map((j) => noun(j.kind)));
+  return `Waiting for ${jobs.length} ${kinds.size === 1 ? `${[...kinds][0]}s` : 'background tasks'}…`;
+}
+
 function hideWorking(): void {
   workingEl.classList.add('hidden');
   if (workingTimer) {
@@ -1633,6 +1644,26 @@ function handleEvent(event: OpencodeEvent): void {
     case 'question.rejected':
       resolveQuestion(p.requestID ?? p.id);
       break;
+    case 'session.busy':
+      // A run the user did not send: a background subagent reporting back.
+      if (!state.busy) {
+        setBusy(true);
+      } else {
+        showWorking('Working…');
+      }
+      break;
+    case 'session.background': {
+      // The run ended but its background work goes on; the turn stays open
+      // (Stop cancels it) until the engine reads the results. A failed run
+      // reports its error first, which drops busy, so take it back: Stop must
+      // stay available while the work runs.
+      const jobs: Array<{ kind?: string; title?: string }> = Array.isArray(p.jobs) ? p.jobs : [];
+      if (!state.busy) {
+        setBusy(true);
+      }
+      showWorking(backgroundLabel(jobs));
+      break;
+    }
     case 'session.idle':
       setBusy(false);
       retirePendingCards();
