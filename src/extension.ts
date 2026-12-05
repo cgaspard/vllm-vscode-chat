@@ -28,6 +28,17 @@ export function activate(context: vscode.ExtensionContext): void {
   const cfg = getConfig();
   const servers = new ServerRegistry(context, cfg.vllmBaseUrl);
   const vllm = new VllmClient(servers.active().url, cfg.apiKey);
+  // The setting seeds the server list; keep the seeded server following it.
+  const followSettingUrl = async (): Promise<boolean> => {
+    const moved = await servers.syncSettingUrl(getConfig().vllmBaseUrl, settingUrlIsExplicit());
+    if (moved) {
+      const active = servers.active();
+      log(`serverUrl changed; saved server "${active.name}" now at ${active.url}`);
+      vllm.setBaseUrl(active.url);
+    }
+    return moved;
+  };
+  void followSettingUrl();
 
   // Resolve local vLLM / HF tooling once at activation. On hosts without vLLM
   // (Windows, most macOS) this reports client-only and the manager disables
@@ -125,8 +136,13 @@ export function activate(context: vscode.ExtensionContext): void {
   // Restart the server if relevant settings change.
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('vllmCode.serverUrl')) {
+        // Move the saved server first, so the respawn bakes in the new URL.
+        log('serverUrl changed; restarting server on next use');
+        void followSettingUrl().finally(() => server?.dispose());
+        return;
+      }
       if (
-        e.affectsConfiguration('vllmCode.serverUrl') ||
         e.affectsConfiguration('vllmCode.apiKey') ||
         // MCP servers are baked into the engine's config when it starts.
         e.affectsConfiguration('vllmCode.mcpServers') ||
@@ -185,6 +201,12 @@ export function activate(context: vscode.ExtensionContext): void {
 export function deactivate(): void {
   server?.dispose();
   processManager?.dispose();
+}
+
+/** Whether the user set `vllmCode.serverUrl` anywhere, rather than leaving the default. */
+function settingUrlIsExplicit(): boolean {
+  const i = vscode.workspace.getConfiguration('vllmCode').inspect<string>('serverUrl');
+  return i?.globalValue !== undefined || i?.workspaceValue !== undefined || i?.workspaceFolderValue !== undefined;
 }
 
 /** Resolve a command on PATH synchronously (which/where), or null. */

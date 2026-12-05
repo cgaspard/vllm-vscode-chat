@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { retargetSettingUrl } from './core/servers';
 import { normalizeServerUrl } from './core/url';
 
 export interface LmServer {
@@ -16,13 +17,50 @@ export { normalizeServerUrl };
 
 const SERVERS_KEY = 'vllmCode.servers';
 const ACTIVE_KEY = 'vllmCode.activeServer';
+/** The `serverUrl` setting (normalized) as last seen, so a change can be followed. */
+const SETTING_URL_KEY = 'vllmCode.settingUrl';
 
 /** Persisted registry of vLLM servers the user can switch between. */
 export class ServerRegistry {
   constructor(
     private readonly context: vscode.ExtensionContext,
-    private readonly defaultUrl: string,
+    private defaultUrl: string,
   ) {}
+
+  /**
+   * Follow the `serverUrl` setting. Saved servers still pointing at the URL
+   * the setting last had move to its new value. `explicit` says the user set
+   * the setting themselves (not the default). Returns true when a saved
+   * server changed.
+   */
+  async syncSettingUrl(raw: string, explicit = false): Promise<boolean> {
+    const next = normalizeServerUrl(raw);
+    this.defaultUrl = raw;
+    let prev = this.context.globalState.get<string>(SETTING_URL_KEY);
+    if (prev === next) {
+      return false;
+    }
+    let changed = false;
+    if (!prev && explicit) {
+      // First run of a build that follows the setting. Someone who already
+      // changed it still has only the auto-seeded "Local" server on the old
+      // URL: treat that one as the setting's.
+      const servers = this.list();
+      if (servers.length === 1 && servers[0].name === 'Local') {
+        prev = servers[0].url;
+      }
+    }
+    if (prev) {
+      const servers = this.list();
+      const moved = retargetSettingUrl(servers, prev, next);
+      if (moved !== servers) {
+        await this.context.globalState.update(SERVERS_KEY, moved);
+        changed = true;
+      }
+    }
+    await this.context.globalState.update(SETTING_URL_KEY, next);
+    return changed;
+  }
 
   list(): LmServer[] {
     let servers = this.context.globalState.get<LmServer[]>(SERVERS_KEY);
