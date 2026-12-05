@@ -425,7 +425,7 @@ export class ChatBridge {
     this.post({ type: 'status', text: '' });
   }
 
-  /** Warn once if AGENTS.md/CLAUDE.md (auto-loaded by OpenCode) is large. */
+  /** Warn once if AGENTS.md (auto-loaded by OpenCode) is large. CLAUDE.md is not read (instructions.claude is off). */
   private warnIfAgentsLarge(): void {
     if (this.agentsWarned) {
       return;
@@ -436,7 +436,7 @@ export class ChatBridge {
     }
     let bytes = 0;
     const found: string[] = [];
-    for (const name of ['AGENTS.md', 'CLAUDE.md']) {
+    for (const name of ['AGENTS.md']) {
       try {
         const st = fs.statSync(path.join(root, name));
         if (st.isFile()) {
@@ -453,7 +453,7 @@ export class ChatBridge {
     const estTokens = Math.round(bytes / 4);
     const win = getConfig().minContextLength;
     // Guard against a non-positive context setting making the threshold `>= 0`
-    // (which would warn on every workspace that has an AGENTS.md/CLAUDE.md).
+    // (which would warn on every workspace that has an AGENTS.md).
     if (win > 0 && estTokens >= win * 0.4) {
       this.agentsWarned = true;
       const pct = Math.round((estTokens / win) * 100);
